@@ -18,7 +18,7 @@ BENCHES ?= matmult-int crc32 huffbench nettle-aes nsichneu sglib-combined \
            slre wikisort
 
 CC      ?= gcc
-CFLAGS  ?= -O2
+CFLAGS  ?= -O2 -std=c17
 # CPU_MHZ scales the ROI length (1 = Embench reference, ~2-4M insts;
 # 5 = ~10-20M insts). WARMUP_HEAT=1 runs the kernel once before the ROI to
 # warm caches and predictors.

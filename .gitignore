@@ -6,3 +6,6 @@
 **/report.log
 **/report.out
 **/compile_commands.json
+**/embench-iot
+**/bin
+**/bin-native
