@@ -1,0 +1,17 @@
+{
+  "cause": "exiting with last active thread context",
+  "exit_code": 0,
+  "ticks": 1879628490,
+  "config": {
+    "binary": "/home/timon/Documents/RPI/courses/ecse-4320/projects/final-project-spectre/workloads/bin/sglib-combined",
+    "args": "",
+    "spec_load": "STT",
+    "rob": 192,
+    "width": 8,
+    "clock": "3GHz",
+    "l1d_size": "32KiB",
+    "l1i_size": "32KiB",
+    "l2_size": "1MiB",
+    "max_insts": 0
+  }
+}
