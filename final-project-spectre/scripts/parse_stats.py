@@ -71,30 +71,17 @@ def first_dump(path):
     return stats
 
 
-def is_legacy_p_run(conf):
-    """True for runs left over from the earlier version of this project,
-    which also swept predictor flushes (P1), retpoline (P2) and other
-    predictors. Those keys no longer exist; such runs are skipped, while
-    that version's M runs (LTAGE, no P knob) are still used."""
-    return (conf.get("bp", "ltage") != "ltage"
-            or conf.get("bp_flush_period", "0ns") != "0ns"
-            or conf.get("restrict_indirect", False)
-            or conf.get("restrict_returns", False))
-
-
 def parse_run(d):
     with open(os.path.join(d, "result.json")) as f:
         res = json.load(f)
     st = first_dump(os.path.join(d, "stats.txt"))
     conf = res["config"]
-    if is_legacy_p_run(conf):
-        return None, []
     row = {
         "run": os.path.basename(d),
         "bench": os.path.basename(conf["binary"]),
         "spec_load": conf["spec_load"],
         "rob": conf["rob"],
-        "frontend_depth": conf["frontend_depth"],
+        "l1d_kib": int(conf["l1d_size"].removesuffix("KiB")),
         "exit_code": res["exit_code"],
     }
     missing = []
@@ -120,8 +107,6 @@ def main():
         if not os.path.exists(os.path.join(d, "result.json")):
             continue
         row, missing = parse_run(d)
-        if row is None:
-            continue
         rows.append(row)
         if row["exit_code"] != 0:
             print(f"WARNING: {name}: workload failed verification "

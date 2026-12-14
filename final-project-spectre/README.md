@@ -49,7 +49,8 @@ unchanged, so a gem5 built with the old patch gives identical results for
 every experiment here and you do not need to rebuild. To get a clean
 M-only tree anyway, revert the old patch and apply this one:
 `git apply -R old.patch && git apply gem5-patches/0001-spectre-mitigations.patch`,
-then rebuild.
+then rebuild. Run directories from earlier versions use other names and
+config keys; delete `data/raw` before re-running the sweep.
 
 ## 2. Build the workloads
 
@@ -112,7 +113,7 @@ uses scaled addressing rather than `shl` (see the x86 flags note below).
 ## 4. Run everything
 
 ```bash
-scripts/run_sweep.py --gem5 $G -j $(nproc)    # 72 distinct runs
+scripts/run_sweep.py --gem5 $G -j $(nproc)    # 123 distinct runs
 scripts/parse_stats.py                         # -> data/results.csv
 scripts/plot.py                                # -> figures/*.pdf, figures/summary.tex
 ```
@@ -124,41 +125,31 @@ the benchmarks, and `--dry-run` to print the gem5 command lines.
 | Experiment (`--exp`) | Matrix | Figure(s) |
 |---|---|---|
 | `validate` | spec_v1 × {Unsafe, Fence, STT} | `fig_security.pdf` (left) |
-| `mitigations` | 8 benches × {Unsafe, Fence, STT} | `fig_overhead.pdf`, `fig_attribution.pdf`, `fig_slowdown_vs_mpki.pdf`, `fig_security.pdf` (right), `summary.tex` |
-| `rob` | 3 benches × ROB {64, 128, 192, 320} × {Unsafe, Fence, STT} | `fig_rob_sensitivity.pdf` |
-| `depth` | 3 benches × front-end delay {1, 3, 5} × {Unsafe, Fence, STT} | `fig_depth_sensitivity.pdf` |
+| `mitigations` | 8 benches × {Unsafe, Fence, STT} | `fig_overhead.pdf`, `fig_attribution.pdf`, `fig_slowdown_vs_exposure.pdf`, `fig_security.pdf` (right), `summary.tex` |
+| `rob` | 4 benches × ROB {32, 64, 128, 192, 256, 384} × {Unsafe, Fence, STT} | `fig_rob_sensitivity.pdf` |
+| `l1d` | 4 benches × L1D {2, 4, 8, 32} KiB × {Unsafe, Fence, STT} | `fig_l1d_sensitivity.pdf` |
 
-Each run takes about a minute; the full sweep is a bit over one CPU-hour.
+The sensitivity benchmarks are huffbench and sglib-combined (large Fence
+cost, small STT cost), nettle-aes (STT costs as much as Fence) and
+nsichneu (largest Fence cost, no STT cost). Each run takes about a minute;
+the full sweep is about two CPU-hours.
+
+The `l1d` sweep exists because Embench's data fits in a 32 KiB L1D, so at
+the default size loads never miss and memory latency never affects how long
+a branch takes to resolve. Shrinking the L1D makes loads, including those
+feeding branch conditions, miss to the L2 (10-cycle tags and data, plus
+the response), which keeps the speculation window open longer.
 
 What each figure shows:
 
 | Figure | Content |
 |---|---|
-| `fig_security.pdf` | Left: the security counters on `spec_v1` per policy (the validation). Right: squashed tainted loads PKI on Embench, i.e. how much transient load→load activity each benchmark exposes without mitigation, and that both policies remove it. |
-| `fig_overhead.pdf` | Slowdown of Fence and STT per benchmark, plus geomean. The headline result. |
+| `fig_security.pdf` | Left: the security counters on `spec_v1` per policy (the validation); a printed "0" is a measured zero. Right: tainted loads issued PKI on Embench without mitigation, and the transient (squashed) part of them. Both policies make these 0. |
+| `fig_overhead.pdf` | Slowdown of Fence and STT per benchmark, plus geomean, with values on the bars. The headline result. |
 | `fig_attribution.pdf` | Why the cost differs: how many loads each policy holds back (PKI) and how long each one waits on average. |
-| `fig_slowdown_vs_mpki.pdf` | Whether baseline behaviour (branch MPKI, speculative loads PKI) predicts the slowdown. |
-| `fig_rob_sensitivity.pdf`, `fig_depth_sensitivity.pdf` | How the cost scales with window size and misprediction penalty. |
-| `summary.tex` | Slowdown table (booktabs). |
-
-**Reusing results from the earlier version.** Its run directories have
-longer names (`…__bp-ltage__sl-…__fl-0ns__ri-0__rr-0__rob-…`). The
-load-gating runs among them are still valid; rename them so `run_sweep.py`
-recognises them as done, and drop the predictor/flush/retpoline runs:
-
-```bash
-cd data/raw
-for d in *__bp-ltage__*__fl-0ns__ri-0__rr-0__*; do
-  [ -e "$d" ] || continue
-  mv "$d" "$(echo "$d" | sed 's/__bp-ltage//; s/__fl-0ns__ri-0__rr-0//')"
-done
-rm -rf -- *__bp-*         # P1/P2 and non-LTAGE runs
-cd ../..
-```
-
-`parse_stats.py` also ignores those P1/P2/predictor runs if you skip this
-step, but `run_sweep.py` would then simulate the M runs again under the new
-names.
+| `fig_slowdown_vs_exposure.pdf` | Each policy's slowdown against the unmitigated count of the loads it would hold back (speculative loads for Fence, tainted loads for STT). |
+| `fig_rob_sensitivity.pdf`, `fig_l1d_sensitivity.pdf` | Slowdown and mean hold time vs. ROB size / L1D capacity (log2 axis), one column per policy, one line per swept benchmark; the L1D figure adds L1D misses PKI to confirm the smaller caches really miss. Only benchmarks the experiment actually swept are drawn. |
+| `summary.tex` | Unmitigated IPC and slowdown per policy (booktabs). |
 
 Every figure is a vector PDF with embedded fonts; include with
 `\includegraphics[width=\columnwidth]{figures/fig_overhead.pdf}`.

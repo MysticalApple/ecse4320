@@ -23,14 +23,20 @@ RAW = os.path.join(ROOT, "data", "raw")
 
 BENCHES = ["matmult-int", "crc32", "huffbench", "nettle-aes", "nsichneu",
            "sglib-combined", "slre", "wikisort"]
-# Smaller set for the microarchitecture sensitivity sweeps.
-SENS_BENCHES = ["crc32", "huffbench", "sglib-combined"]
+# Smaller set for the microarchitecture sensitivity sweeps: the two with
+# the largest Fence cost but small STT cost (huffbench, sglib-combined),
+# the one where STT costs as much as Fence (nettle-aes), and the one where
+# Fence costs most and STT nothing (nsichneu).
+SENS_BENCHES = ["huffbench", "sglib-combined", "nettle-aes", "nsichneu"]
 
-BASE = dict(spec_load="Unsafe", rob=192, fd=1)
+BASE = dict(spec_load="Unsafe", rob=192, l1d=32)
 
 POLICIES = ["Unsafe", "Fence", "STT"]      # M0 baseline, M1, M2
-ROB_SIZES = [64, 128, 192, 320]
-FRONTEND_DEPTHS = [1, 3, 5]
+ROB_SIZES = [32, 64, 128, 192, 256, 384]
+# L1D capacity in KiB. Embench data fits in 32 KiB (no misses); shrinking
+# the L1D makes loads, including those feeding branch conditions, miss to
+# the L2, which lengthens branch resolution and so the speculation window.
+L1D_SIZES = [2, 4, 8, 32]
 
 
 def cfg(**kw):
@@ -46,13 +52,14 @@ def experiments(benches, sens):
                            itertools.product(benches, POLICIES)]
     exps["rob"] = [cfg(bench=b, rob=r, spec_load=s) for b, r, s in
                    itertools.product(sens, ROB_SIZES, POLICIES)]
-    exps["depth"] = [cfg(bench=b, fd=d, spec_load=s) for b, d, s in
-                     itertools.product(sens, FRONTEND_DEPTHS, POLICIES)]
+    exps["l1d"] = [cfg(bench=b, l1d=k, spec_load=s) for b, k, s in
+                   itertools.product(sens, L1D_SIZES, POLICIES)]
     return exps
 
 
 def run_name(c):
-    return f"{c['bench']}__sl-{c['spec_load']}__rob-{c['rob']}__fd-{c['fd']}"
+    return (f"{c['bench']}__sl-{c['spec_load']}__rob-{c['rob']}"
+            f"__l1d-{c['l1d']}k")
 
 
 def binary(bench):
@@ -64,7 +71,7 @@ def binary(bench):
 def command(gem5, c, outdir):
     return [gem5, "-d", outdir, CONFIG, "--binary", binary(c["bench"]),
             "--spec-load", c["spec_load"], "--rob", str(c["rob"]),
-            "--frontend-depth", str(c["fd"])]
+            "--l1d-size", f"{c['l1d']}KiB"]
 
 
 def run_one(gem5, c):

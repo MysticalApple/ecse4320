@@ -31,13 +31,6 @@ parser.add_argument(
 # Microarchitecture
 parser.add_argument("--rob", type=int, default=192, help="ROB entries")
 parser.add_argument("--width", type=int, default=8, help="pipeline width")
-parser.add_argument(
-    "--frontend-depth",
-    type=int,
-    default=1,
-    help="fetch->decode and decode->rename delay in cycles "
-    "(raises the branch misprediction penalty)",
-)
 parser.add_argument("--clock", default="3GHz")
 parser.add_argument("--l1d-size", default="32KiB")
 parser.add_argument("--l1i-size", default="32KiB")
@@ -85,8 +78,6 @@ def make_cpu():
     cpu.fetchWidth = cpu.decodeWidth = cpu.renameWidth = w
     cpu.dispatchWidth = cpu.issueWidth = cpu.wbWidth = cpu.commitWidth = w
     cpu.squashWidth = w
-    cpu.fetchToDecodeDelay = args.frontend_depth
-    cpu.decodeToRenameDelay = args.frontend_depth
 
     # Scale the rest of the instruction window with the ROB so that the
     # ROB-size sweep is not bottlenecked by another structure.
