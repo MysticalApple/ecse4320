@@ -1,15 +1,13 @@
 # gem5 SE-mode configuration for the Spectre-mitigation study.
 #
-# One out-of-order x86 core with a private L1I/L1D, an L2, and DDR4. All
-# mitigation knobs added by gem5-patches/ are exposed as flags:
+# One out-of-order x86 core with a private L1I/L1D, an L2, and DDR4. The
+# load-gating policy added by gem5-patches/ is selected with
 #
-#   --spec-load {Unsafe,Fence,STT}    load gating in the IQ        (M0/M1/M2)
-#   --bp-flush-period 10us            IBPB-like predictor flush    (P1)
-#   --restrict-indirect / --restrict-returns  retpoline-like       (P2)
+#   --spec-load {Unsafe,Fence,STT}    (M0 baseline / M1 / M2)
 #
 # Example:
 #   build/X86/gem5.opt -d m5out/test configs/spectre_se.py \
-#       --binary workloads/bin/crc32 --spec-load STT --bp ltage
+#       --binary workloads/bin/crc32 --spec-load STT
 #
 # The workload brackets its region of interest with m5_reset_stats /
 # m5_dump_stats, so the FIRST stats dump in stats.txt is the ROI.
@@ -25,22 +23,12 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary", required=True)
 parser.add_argument("--args", default="", help="workload arguments")
 
-# Mitigations
+# Mitigation
 parser.add_argument(
     "--spec-load", default="Unsafe", choices=["Unsafe", "Fence", "STT"]
 )
-parser.add_argument(
-    "--bp-flush-period",
-    default="0ns",
-    help="predictor flush period, e.g. 10us (0ns disables)",
-)
-parser.add_argument("--restrict-indirect", action="store_true")
-parser.add_argument("--restrict-returns", action="store_true")
 
 # Microarchitecture
-parser.add_argument(
-    "--bp", default="ltage", choices=["local", "tournament", "ltage"]
-)
 parser.add_argument("--rob", type=int, default=192, help="ROB entries")
 parser.add_argument("--width", type=int, default=8, help="pipeline width")
 parser.add_argument(
@@ -90,21 +78,6 @@ class L2(Cache):
     write_buffers = 16
 
 
-# ------------------------------------------------------- branch predictor
-def make_bp():
-    cond = {
-        "local": lambda: LocalBP(),
-        "tournament": lambda: TournamentBP(),
-        "ltage": lambda: LTAGE(),
-    }[args.bp]()
-    return BranchPredictor(
-        conditionalBranchPred=cond,
-        flushPeriod=args.bp_flush_period,
-        restrictIndirect=args.restrict_indirect,
-        restrictReturns=args.restrict_returns,
-    )
-
-
 # --------------------------------------------------------------- the core
 def make_cpu():
     cpu = X86O3CPU()
@@ -129,7 +102,7 @@ def make_cpu():
     cpu.numPhysCCRegs = 5 * (rob + 64)
 
     cpu.specLoadPolicy = args.spec_load
-    cpu.branchPred = make_bp()
+    cpu.branchPred = BranchPredictor(conditionalBranchPred=LTAGE())
     if args.max_insts:
         cpu.max_insts_any_thread = args.max_insts
     return cpu

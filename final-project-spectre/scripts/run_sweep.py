@@ -2,7 +2,7 @@
 """Run the experiment matrix in parallel.
 
 Every run is identified by its full configuration, so a configuration shared
-by several experiments (e.g. the LTAGE/Unsafe/ROB-192 baseline) is simulated
+by several experiments (e.g. the Unsafe/ROB-192 baseline) is simulated
 once. Finished runs (result.json present) are skipped, so the script can be
 re-run after an interruption.
 
@@ -26,18 +26,9 @@ BENCHES = ["matmult-int", "crc32", "huffbench", "nettle-aes", "nsichneu",
 # Smaller set for the microarchitecture sensitivity sweeps.
 SENS_BENCHES = ["crc32", "huffbench", "sglib-combined"]
 
-BASE = dict(bp="ltage", spec_load="Unsafe", flush="0ns", ri=0, rr=0,
-            rob=192, fd=1)
+BASE = dict(spec_load="Unsafe", rob=192, fd=1)
 
-# Mitigation configurations (label -> overrides of BASE).
-MITIGATIONS = {
-    "base":          {},
-    "fence":         {"spec_load": "Fence"},
-    "stt":           {"spec_load": "STT"},
-    "retpoline":     {"ri": 1},
-    "retpoline+rsb": {"ri": 1, "rr": 1},
-}
-FLUSH_PERIODS = ["0ns", "1us", "10us", "100us", "1000us"]
+POLICIES = ["Unsafe", "Fence", "STT"]      # M0 baseline, M1, M2
 ROB_SIZES = [64, 128, 192, 320]
 FRONTEND_DEPTHS = [1, 3, 5]
 
@@ -50,29 +41,18 @@ def cfg(**kw):
 
 def experiments(benches, sens):
     exps = {}
-    exps["validate"] = [cfg(bench="spec_v1", spec_load=s)
-                        for s in ("Unsafe", "Fence", "STT")]
-    exps["predictors"] = [cfg(bench=b, bp=p) for b, p in
-                          itertools.product(benches,
-                                            ["local", "tournament", "ltage"])]
-    exps["mitigations"] = [cfg(bench=b, **m) for b, m in
-                           itertools.product(benches, MITIGATIONS.values())]
-    exps["flush"] = [cfg(bench=b, bp=p, flush=f) for b, p, f in
-                     itertools.product(benches, ["tournament", "ltage"],
-                                       FLUSH_PERIODS)]
+    exps["validate"] = [cfg(bench="spec_v1", spec_load=s) for s in POLICIES]
+    exps["mitigations"] = [cfg(bench=b, spec_load=s) for b, s in
+                           itertools.product(benches, POLICIES)]
     exps["rob"] = [cfg(bench=b, rob=r, spec_load=s) for b, r, s in
-                   itertools.product(sens, ROB_SIZES,
-                                     ["Unsafe", "Fence", "STT"])]
+                   itertools.product(sens, ROB_SIZES, POLICIES)]
     exps["depth"] = [cfg(bench=b, fd=d, spec_load=s) for b, d, s in
-                     itertools.product(sens, FRONTEND_DEPTHS,
-                                       ["Unsafe", "Fence", "STT"])]
+                     itertools.product(sens, FRONTEND_DEPTHS, POLICIES)]
     return exps
 
 
 def run_name(c):
-    return (f"{c['bench']}__bp-{c['bp']}__sl-{c['spec_load']}"
-            f"__fl-{c['flush']}__ri-{c['ri']}__rr-{c['rr']}"
-            f"__rob-{c['rob']}__fd-{c['fd']}")
+    return f"{c['bench']}__sl-{c['spec_load']}__rob-{c['rob']}__fd-{c['fd']}"
 
 
 def binary(bench):
@@ -82,15 +62,9 @@ def binary(bench):
 
 
 def command(gem5, c, outdir):
-    cmd = [gem5, "-d", outdir, CONFIG, "--binary", binary(c["bench"]),
-           "--bp", c["bp"], "--spec-load", c["spec_load"],
-           "--bp-flush-period", c["flush"], "--rob", str(c["rob"]),
-           "--frontend-depth", str(c["fd"])]
-    if c["ri"]:
-        cmd.append("--restrict-indirect")
-    if c["rr"]:
-        cmd.append("--restrict-returns")
-    return cmd
+    return [gem5, "-d", outdir, CONFIG, "--binary", binary(c["bench"]),
+            "--spec-load", c["spec_load"], "--rob", str(c["rob"]),
+            "--frontend-depth", str(c["fd"])]
 
 
 def run_one(gem5, c):

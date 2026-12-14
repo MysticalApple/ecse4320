@@ -27,16 +27,11 @@ NEUTRAL = "#8c8c8c"        # the unmitigated baseline is a reference, not a seri
 HATCH = ["", "//", "..", "xx", "\\\\", "++", "oo", "--"]
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 
-MITS = ["fence", "stt", "retpoline", "retpoline+rsb"]
-MIT_LABEL = {"base": "Baseline", "fence": "Fence (M1)", "stt": "STT (M2)",
-             "retpoline": "Retpoline (P2)",
-             "retpoline+rsb": "Retpoline+RSB (P2)"}
+MITS = ["fence", "stt"]
+MIT_LABEL = {"base": "Baseline", "fence": "Fence (M1)", "stt": "STT (M2)"}
 MIT_COLOR = dict(zip(MITS, PALETTE))
 MIT_COLOR["base"] = NEUTRAL
 MIT_HATCH = dict(zip(["base"] + MITS, HATCH))
-BPS = ["local", "tournament", "ltage"]
-BP_LABEL = {"local": "Local (bimodal)", "tournament": "Tournament",
-            "ltage": "LTAGE"}
 
 plt.rcParams.update({
     "pdf.fonttype": 42,              # embed TrueType: selectable text in LaTeX
@@ -62,24 +57,15 @@ def save(fig, name):
     print("wrote", os.path.relpath(path, ROOT))
 
 
-def mitigation(r):
-    if r.restrict_indirect and r.restrict_returns:
-        return "retpoline+rsb"
-    if r.restrict_indirect:
-        return "retpoline"
-    return {"Unsafe": "base", "Fence": "fence", "STT": "stt"}[r.spec_load]
-
-
 def load():
     df = pd.read_csv(CSV)
-    df["mit"] = df.apply(mitigation, axis=1)
-    df["flush_us"] = df["flush"].map(
-        lambda s: float(s.rstrip("nsu")) / (1e3 if s.endswith("ns") else 1))
-    # Slowdown relative to the matching unmitigated run (same bench, bp,
-    # ROB, depth; no load gating, no flush, no target restriction).
-    key = ["bench", "bp", "rob", "frontend_depth"]
-    base = df[(df.mit == "base") & (df.flush_us == 0)].set_index(key)
-    j = df.join(base[["ipc", "mispredicts_pki"]], on=key, rsuffix="_base")
+    df["mit"] = df.spec_load.map({"Unsafe": "base", "Fence": "fence",
+                                  "STT": "stt"})
+    # Slowdown relative to the matching unmitigated run (same bench, ROB,
+    # front-end depth).
+    key = ["bench", "rob", "frontend_depth"]
+    base = df[df.mit == "base"].set_index(key)
+    j = df.join(base[["ipc"]], on=key, rsuffix="_base")
     df["slowdown"] = (j["ipc_base"] / j["ipc"] - 1) * 100
     df["ipc_norm"] = j["ipc"] / j["ipc_base"]
     return df
@@ -91,9 +77,9 @@ def geomean_slowdown(s):
 
 
 def default(df):
-    """Rows of the default microarchitecture (LTAGE, ROB 192, depth 1)."""
-    return df[(df.bp == "ltage") & (df.rob == 192) & (df.frontend_depth == 1)
-              & (df.flush_us == 0) & (df.bench != "spec_v1")]
+    """Embench rows of the default microarchitecture (ROB 192, depth 1)."""
+    return df[(df.rob == 192) & (df.frontend_depth == 1)
+              & (df.bench != "spec_v1")]
 
 
 def grouped_bars(ax, groups, series, values, colors, hatches, labels):
@@ -112,26 +98,6 @@ def grouped_bars(ax, groups, series, values, colors, hatches, labels):
 
 
 # ----------------------------------------------------------------- figures
-def fig_predictors(df):
-    d = df[(df.mit == "base") & (df.flush_us == 0) & (df.rob == 192)
-           & (df.frontend_depth == 1) & (df.bench != "spec_v1")]
-    if d.bp.nunique() < 2:
-        return print("skip fig_predictors (run --exp predictors)")
-    benches = sorted(d.bench.unique())
-    fig, axs = plt.subplots(2, 1, figsize=(COL, 3.6), sharex=True)
-    colors = dict(zip(BPS, PALETTE))
-    hatches = dict(zip(BPS, HATCH))
-    for ax, metric, ylabel in [(axs[0], "mispredicts_pki", "Branch MPKI"),
-                               (axs[1], "ipc", "IPC")]:
-        vals = {bp: d[d.bp == bp].set_index("bench")[metric].to_dict()
-                for bp in BPS}
-        grouped_bars(ax, benches, BPS, vals, colors, hatches, BP_LABEL)
-        ax.set_ylabel(ylabel)
-    axs[0].legend(ncol=3, loc="lower left", bbox_to_anchor=(0, 1.0))
-    fig.suptitle("Baseline predictor comparison (no mitigation)", y=1.03)
-    save(fig, "fig_predictors.pdf")
-
-
 def fig_overhead(df):
     d = default(df)
     present = [m for m in MITS if m in set(d.mit)]
@@ -142,14 +108,13 @@ def fig_overhead(df):
             for m in present}
     for m in present:
         vals[m]["geomean"] = geomean_slowdown(d[d.mit == m].slowdown)
-    fig, ax = plt.subplots(figsize=(WIDE, 2.4))
+    fig, ax = plt.subplots(figsize=(COL, 2.4))
     grouped_bars(ax, benches + ["geomean"], present, vals, MIT_COLOR,
                  MIT_HATCH, MIT_LABEL)
     ax.axhline(0, color="#666666", linewidth=0.8)
     ax.set_ylabel("Slowdown vs. baseline (%)")
     ax.legend(ncol=len(present), loc="lower left", bbox_to_anchor=(0, 1.0))
-    fig.suptitle("Performance cost of each mitigation (LTAGE, ROB 192)",
-                 y=1.06)
+    fig.suptitle("Performance cost of load gating (ROB 192)", y=1.06)
     save(fig, "fig_overhead.pdf")
 
 
@@ -182,46 +147,8 @@ def fig_slowdown_vs_mpki(df):
     save(fig, "fig_slowdown_vs_mpki.pdf")
 
 
-def fig_flush(df):
-    d = df[(df.mit == "base") & (df.rob == 192) & (df.frontend_depth == 1)
-           & (df.bench != "spec_v1")]
-    bps = [bp for bp in ("tournament", "ltage")
-           if (d[d.bp == bp].flush_us > 0).any()]
-    if not bps:
-        return print("skip fig_flush (run --exp flush)")
-    benches = sorted(d.bench.unique())
-    fig, axs = plt.subplots(2, len(bps), figsize=(WIDE, 4.2), sharex=True,
-                            squeeze=False)
-    for c, bp in enumerate(bps):
-        s = d[(d.bp == bp) & (d.flush_us > 0)]
-        for i, b in enumerate(benches):
-            t = s[s.bench == b].sort_values("flush_us")
-            if t.empty:
-                continue
-            kw = dict(color=PALETTE[i % 8], marker=MARKERS[i % 8], label=b)
-            axs[0, c].plot(t.flush_us, t.mispredicts_pki, **kw)
-            axs[1, c].plot(t.flush_us, t.slowdown, **kw)
-            # baseline (never flushed) MPKI as a faint reference
-            b0 = d[(d.bp == bp) & (d.bench == b) & (d.flush_us == 0)]
-            if not b0.empty:
-                axs[0, c].axhline(b0.mispredicts_pki.iloc[0],
-                                  color=PALETTE[i % 8], linewidth=0.6,
-                                  linestyle=":", alpha=0.8)
-        axs[0, c].set_title(f"{BP_LABEL[bp]} (dotted: never flushed)")
-        axs[1, c].set_xlabel("Predictor flush period (µs, log scale)")
-        for r in (0, 1):
-            axs[r, c].set_xscale("log")
-    axs[0, 0].set_ylabel("Branch MPKI")
-    axs[1, 0].set_ylabel("Slowdown vs. no flush (%)")
-    h, l = axs[0, 0].get_legend_handles_labels()
-    fig.legend(h, l, ncol=len(benches), loc="upper center",
-               bbox_to_anchor=(0.5, 0.0))
-    save(fig, "fig_flush_sweep.pdf")
-
-
 def _sensitivity(df, col, xlabel, title, name, fixed):
-    d = df[(df.bp == "ltage") & (df.flush_us == 0) & (df.bench != "spec_v1")
-           & (df.restrict_indirect == 0)]
+    d = df[df.bench != "spec_v1"]
     for k, v in fixed.items():
         d = d[d[k] == v]
     if d[col].nunique() < 2:
@@ -257,15 +184,16 @@ def fig_depth(df):
 
 
 def fig_attribution(df):
+    """Why does a policy cost what it does: how many loads it holds back,
+    and for how long each one waits."""
     d = default(df)
-    present = [m for m in ["base"] + MITS if m in set(d.mit)]
-    if len(present) < 2:
+    present = [m for m in MITS if m in set(d.mit)]
+    if not present:
         return print("skip fig_attribution (run --exp mitigations)")
     benches = sorted(d.bench.unique())
-    panels = [("mispredicts_pki", "Branch MPKI"),
-              ("l1d_misses_pki", "L1D MPKI"),
-              ("gated_loads_pki", "Gated loads PKI")]
-    fig, axs = plt.subplots(3, 1, figsize=(WIDE, 5.0), sharex=True)
+    panels = [("gated_loads_pki", "Gated loads PKI"),
+              ("avg_gate_cycles", "Mean cycles held\nper gated load")]
+    fig, axs = plt.subplots(2, 1, figsize=(COL, 3.6), sharex=True)
     for ax, (metric, ylabel) in zip(axs, panels):
         vals = {m: d[d.mit == m].set_index("bench")[metric].to_dict()
                 for m in present}
@@ -274,8 +202,6 @@ def fig_attribution(df):
         ax.set_ylabel(ylabel)
     axs[0].legend(ncol=len(present), loc="lower left",
                   bbox_to_anchor=(0, 1.0))
-    fig.suptitle("Branch MPKI, L1D MPKI and gated loads per mitigation",
-                 y=1.0)
     save(fig, "fig_attribution.pdf")
 
 
@@ -302,6 +228,7 @@ def fig_security(df):
         axs[0].set_yscale("symlog", linthresh=1)
         axs[0].set_ylabel("Count in ROI (symlog)")
         axs[0].set_title("Spectre-v1-shaped kernel (spec_v1)")
+        axs[0].legend(loc="upper right")
     present = [m for m in ("base", "fence", "stt") if m in set(d.mit)]
     if present:
         benches = sorted(d.bench.unique())
@@ -313,32 +240,6 @@ def fig_security(df):
         axs[1].set_title("Transient dependent-load footprint, Embench")
         axs[1].legend(loc="upper right")
     save(fig, "fig_security.pdf")
-
-
-def fig_cost_benefit(df):
-    d = default(df)
-    present = [m for m in ["base"] + MITS if m in set(d.mit)]
-    if len(present) < 2:
-        return print("skip fig_cost_benefit")
-    fig, ax = plt.subplots(figsize=(COL, 2.6))
-    for i, m in enumerate(present):
-        s = d[d.mit == m]
-        x = 0.0 if m == "base" else geomean_slowdown(s.slowdown)
-        y = s.squashed_tainted_loads_pki.mean()
-        ax.scatter(x, y, s=40, color=MIT_COLOR[m], marker=MARKERS[i],
-                   edgecolor="white", linewidth=1, zorder=3)
-        # alternate labels above/below so points on y=0 don't collide
-        ax.annotate(MIT_LABEL[m], (x, y), fontsize=7,
-                    xytext=(5, 4 if i % 2 == 0 else -10),
-                    textcoords="offset points")
-    ax.set_xlabel("Geomean slowdown (%)")
-    ax.set_ylabel("Mean squashed tainted loads PKI")
-    ax.set_title("Cost vs. residual Spectre-v1 footprint")
-    ax.text(0.99, 0.97, "y-axis measures load (v1) leakage only;\n"
-            "P2 targets v2 and leaves it unchanged",
-            transform=ax.transAxes, ha="right", va="top", fontsize=6,
-            color="#666666")
-    save(fig, "fig_cost_benefit.pdf")
 
 
 def summary_table(df):
@@ -368,9 +269,8 @@ def summary_table(df):
 def main():
     os.makedirs(FIG, exist_ok=True)
     df = load()
-    for f in (fig_predictors, fig_overhead, fig_slowdown_vs_mpki, fig_flush,
-              fig_rob, fig_depth, fig_attribution, fig_security,
-              fig_cost_benefit, summary_table):
+    for f in (fig_security, fig_overhead, fig_attribution,
+              fig_slowdown_vs_mpki, fig_rob, fig_depth, summary_table):
         f(df)
 
 

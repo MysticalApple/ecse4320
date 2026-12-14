@@ -28,17 +28,6 @@ STATS = {
               "system.cpu.commit.loads"],
     "branches": ["system.cpu.branchPred.committed_0::total"],
     "mispredicts": ["system.cpu.branchPred.mispredicted_0::total"],
-    "cond_mispredicts": ["system.cpu.branchPred.mispredicted_0::DirectCond"],
-    # indirect = IndirectUncond (jmp *r) + CallIndirect (call *r), summed below
-    "indirect_branches": ["system.cpu.branchPred.committed_0::IndirectUncond"],
-    "indirect_call_branches": [
-        "system.cpu.branchPred.committed_0::CallIndirect"],
-    "return_branches": ["system.cpu.branchPred.committed_0::Return"],
-    "indirect_mispredicts": [
-        "system.cpu.branchPred.mispredicted_0::IndirectUncond"],
-    "indirect_call_mispredicts": [
-        "system.cpu.branchPred.mispredicted_0::CallIndirect"],
-    "return_mispredicts": ["system.cpu.branchPred.mispredicted_0::Return"],
     "squashed_insts": ["system.cpu.commit.commitSquashedInsts"],
     "l1d_misses": ["system.cpu.dcache.overallMisses::total",
                    "system.cpu.dcache.demandMisses::total"],
@@ -54,12 +43,9 @@ STATS = {
     "squashed_tainted_loads": ["system.cpu.spectre.squashedTaintedLoads"],
     "gated_loads": ["system.cpu.spectre.gatedLoads"],
     "gated_load_cycles": ["system.cpu.spectre.gatedLoadCycles"],
-    "bp_flushes": ["system.cpu.branchPred.flushes"],
-    "restricted_targets": ["system.cpu.branchPred.restrictedTargets"],
 }
 
-PKI = ["mispredicts", "cond_mispredicts", "indirect_mispredicts",
-       "return_mispredicts", "squashed_insts",
+PKI = ["mispredicts", "squashed_insts",
        "l1d_misses", "l2_misses", "spec_loads_issued", "tainted_loads_issued",
        "squashed_spec_loads", "squashed_tainted_loads", "gated_loads",
        "branches"]
@@ -85,19 +71,28 @@ def first_dump(path):
     return stats
 
 
+def is_legacy_p_run(conf):
+    """True for runs left over from the earlier version of this project,
+    which also swept predictor flushes (P1), retpoline (P2) and other
+    predictors. Those keys no longer exist; such runs are skipped, while
+    that version's M runs (LTAGE, no P knob) are still used."""
+    return (conf.get("bp", "ltage") != "ltage"
+            or conf.get("bp_flush_period", "0ns") != "0ns"
+            or conf.get("restrict_indirect", False)
+            or conf.get("restrict_returns", False))
+
+
 def parse_run(d):
     with open(os.path.join(d, "result.json")) as f:
         res = json.load(f)
     st = first_dump(os.path.join(d, "stats.txt"))
     conf = res["config"]
+    if is_legacy_p_run(conf):
+        return None, []
     row = {
         "run": os.path.basename(d),
         "bench": os.path.basename(conf["binary"]),
-        "bp": conf["bp"],
         "spec_load": conf["spec_load"],
-        "flush": conf["bp_flush_period"],
-        "restrict_indirect": int(conf["restrict_indirect"]),
-        "restrict_returns": int(conf["restrict_returns"]),
         "rob": conf["rob"],
         "frontend_depth": conf["frontend_depth"],
         "exit_code": res["exit_code"],
@@ -109,8 +104,6 @@ def parse_run(d):
             missing.append(m)
             v = 0.0
         row[m] = v
-    row["indirect_branches"] += row.pop("indirect_call_branches")
-    row["indirect_mispredicts"] += row.pop("indirect_call_mispredicts")
     ki = row["insts"] / 1000.0
     row["ipc"] = row["insts"] / row["cycles"] if row["cycles"] else 0.0
     for m in PKI:
@@ -127,6 +120,8 @@ def main():
         if not os.path.exists(os.path.join(d, "result.json")):
             continue
         row, missing = parse_run(d)
+        if row is None:
+            continue
         rows.append(row)
         if row["exit_code"] != 0:
             print(f"WARNING: {name}: workload failed verification "

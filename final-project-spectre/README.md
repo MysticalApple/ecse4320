@@ -1,25 +1,23 @@
-# Performance cost of architectural Spectre mitigations (gem5 v26.0, x86 O3)
+# Performance cost of Spectre-v1 load-gating mitigations (gem5 v26.0, x86 O3)
 
-This repository adds three families of Spectre mitigations to gem5's
-out-of-order CPU and measures their cost on Embench-IoT 1.0:
+This repository adds two hardware Spectre-v1 mitigations to gem5's
+out-of-order CPU, both implemented as gating of speculative loads at issue,
+and measures their cost on Embench-IoT 1.0:
 
 | ID | Mitigation | Where | Knob |
 |----|-----------|-------|------|
 | M0 | none (baseline) | – | `--spec-load Unsafe` |
 | M1 | **Fence**: no load issues while an older conditional/indirect branch is unresolved (≈ `lfence` after every branch) | IQ issue stage | `--spec-load Fence` |
 | M2 | **STT-lite**: only loads whose *address* derives from a still-speculative load are delayed (Speculative Taint Tracking, explicit channels only) | IQ issue stage + per-register taint | `--spec-load STT` |
-| P1 | **Predictor flush** (IBPB-like): periodically invalidate conditional-predictor tables, BTB and indirect-target cache | BPU | `--bp-flush-period 10us` |
-| P2 | **Retpoline-like**: never predict indirect jump/call targets (optionally returns too), so every one pays a full misprediction | BPU | `--restrict-indirect [--restrict-returns]` |
 
 Security counters added to `stats.txt` (`system.cpu.spectre.*`):
 `specLoadsIssued`, `taintedLoadsIssued`, `squashedSpecLoads`,
-`squashedTaintedLoads`, `gatedLoads`, `gatedLoadCycles`; and in the branch
-predictor: `branchPred.flushes`, `branchPred.restrictedTargets`.
+`squashedTaintedLoads`, `gatedLoads`, `gatedLoadCycles`.
 
 ## Layout
 
 ```
-gem5-patches/0001-spectre-mitigations.patch   all gem5 changes (one patch)
+gem5-patches/0001-spectre-mitigations.patch   all gem5 changes (one patch, src/cpu/o3 only)
 configs/spectre_se.py      SE-mode system: 1 O3 core, L1I/L1D/L2, DDR4
 workloads/                 Makefile + gem5 "board" for Embench-IoT 1.0
 tests/spec_v1.c            Spectre-v1-*shaped* kernel for validating counters
@@ -44,6 +42,14 @@ memory; relink with
 `scons build/X86/gem5.opt -j1 --linker=gold --limit-ld-memory-usage`.
 
 To undo the patch later: `git apply -R <patch>`.
+
+**Upgrading from the earlier version of this project** (which also had the
+predictor-flush and retpoline mitigations, P1/P2): the load-gating code is
+unchanged, so a gem5 built with the old patch gives identical results for
+every experiment here and you do not need to rebuild. To get a clean
+M-only tree anyway, revert the old patch and apply this one:
+`git apply -R old.patch && git apply gem5-patches/0001-spectre-mitigations.patch`,
+then rebuild.
 
 ## 2. Build the workloads
 
@@ -106,7 +112,7 @@ uses scaled addressing rather than `shl` (see the x86 flags note below).
 ## 4. Run everything
 
 ```bash
-scripts/run_sweep.py --gem5 $G -j $(nproc)    # ~170 distinct runs
+scripts/run_sweep.py --gem5 $G -j $(nproc)    # 72 distinct runs
 scripts/parse_stats.py                         # -> data/results.csv
 scripts/plot.py                                # -> figures/*.pdf, figures/summary.tex
 ```
@@ -118,13 +124,41 @@ the benchmarks, and `--dry-run` to print the gem5 command lines.
 | Experiment (`--exp`) | Matrix | Figure(s) |
 |---|---|---|
 | `validate` | spec_v1 × {Unsafe, Fence, STT} | `fig_security.pdf` (left) |
-| `predictors` | 8 benches × {Local, Tournament, LTAGE} | `fig_predictors.pdf` |
-| `mitigations` | 8 benches × {base, Fence, STT, retpoline, retpoline+RSB} | `fig_overhead.pdf`, `fig_attribution.pdf`, `fig_slowdown_vs_mpki.pdf`, `fig_security.pdf` (right), `fig_cost_benefit.pdf`, `summary.tex` |
-| `flush` | 8 benches × {Tournament, LTAGE} × {off, 1, 10, 100, 1000 µs} | `fig_flush_sweep.pdf` |
+| `mitigations` | 8 benches × {Unsafe, Fence, STT} | `fig_overhead.pdf`, `fig_attribution.pdf`, `fig_slowdown_vs_mpki.pdf`, `fig_security.pdf` (right), `summary.tex` |
 | `rob` | 3 benches × ROB {64, 128, 192, 320} × {Unsafe, Fence, STT} | `fig_rob_sensitivity.pdf` |
 | `depth` | 3 benches × front-end delay {1, 3, 5} × {Unsafe, Fence, STT} | `fig_depth_sensitivity.pdf` |
 
-Each run takes on the order of a minute or two; the full sweep is a few CPU-hours.
+Each run takes about a minute; the full sweep is a bit over one CPU-hour.
+
+What each figure shows:
+
+| Figure | Content |
+|---|---|
+| `fig_security.pdf` | Left: the security counters on `spec_v1` per policy (the validation). Right: squashed tainted loads PKI on Embench, i.e. how much transient load→load activity each benchmark exposes without mitigation, and that both policies remove it. |
+| `fig_overhead.pdf` | Slowdown of Fence and STT per benchmark, plus geomean. The headline result. |
+| `fig_attribution.pdf` | Why the cost differs: how many loads each policy holds back (PKI) and how long each one waits on average. |
+| `fig_slowdown_vs_mpki.pdf` | Whether baseline behaviour (branch MPKI, speculative loads PKI) predicts the slowdown. |
+| `fig_rob_sensitivity.pdf`, `fig_depth_sensitivity.pdf` | How the cost scales with window size and misprediction penalty. |
+| `summary.tex` | Slowdown table (booktabs). |
+
+**Reusing results from the earlier version.** Its run directories have
+longer names (`…__bp-ltage__sl-…__fl-0ns__ri-0__rr-0__rob-…`). The
+load-gating runs among them are still valid; rename them so `run_sweep.py`
+recognises them as done, and drop the predictor/flush/retpoline runs:
+
+```bash
+cd data/raw
+for d in *__bp-ltage__*__fl-0ns__ri-0__rr-0__*; do
+  [ -e "$d" ] || continue
+  mv "$d" "$(echo "$d" | sed 's/__bp-ltage//; s/__fl-0ns__ri-0__rr-0//')"
+done
+rm -rf -- *__bp-*         # P1/P2 and non-LTAGE runs
+cd ../..
+```
+
+`parse_stats.py` also ignores those P1/P2/predictor runs if you skip this
+step, but `run_sweep.py` would then simulate the M runs again under the new
+names.
 
 Every figure is a vector PDF with embedded fonts; include with
 `\includegraphics[width=\columnwidth]{figures/fig_overhead.pdf}`.
@@ -157,7 +191,7 @@ Chosen to span behaviour (cachegrind on the host, relative only):
 | nsichneu | extremely branch-dense but predictable state machine |
 | sglib-combined | linked lists / trees: pointer chasing under branches |
 | slre | regex matcher: recursion, many calls/returns |
-| wikisort | comparator via function pointer: most indirect calls in the suite |
+| wikisort | merge sort through a function-pointer comparator: many loads under branches |
 
 ## Implementation notes and approximations
 
@@ -188,19 +222,10 @@ condition, independent of any mitigation. It makes the baseline a little
 less speculative than real hardware and probably understates the cost of
 Fence/STT somewhat. Mention it as a threat to validity.
 
-**Predictor flush (P1).** Time-based, modeling a flush on every
-context-switch or kernel-entry quantum. It clears conditional-predictor tables
-(Local, Tournament, TAGE/LTAGE incl. loop table), the BTB and the indirect
-target cache. Speculative global/path histories and the RAS are not cleared
-(to keep in-flight branches consistent); IBPB does not clear the RSB either.
+**Scope.** Only Spectre-v1 (bounds-check bypass) mitigations that gate
+loads are modeled. Branch-target-injection (v2) defences such as predictor
+flushing or retpolines are out of scope.
 
-**Retpoline (P2).** The frontend never redirects to a predicted target for
-indirect jumps/calls (and optionally returns), so each one falls through and is
-corrected at execute, i.e. pays one full misprediction. This is an upper-bound
-model: it ignores retpoline's extra call/ret instructions and doesn't
-speculate into a capture loop.
-
-**Limitations.** SE mode (no OS, no real context switches); single core,
-single thread; no attacker or timing measurement (security is measured with
+**Limitations.** SE mode (no OS); single core, single thread; no attacker or timing measurement (security is measured with
 the leak-footprint counters); Embench working sets are small and mostly fit
 in L1, so the workloads are not memory-bound.
