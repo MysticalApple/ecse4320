@@ -1,0 +1,23 @@
+Global frequency set at 1000000000000 ticks per second
+warn: No dot file generated. Please install pydot to generate the dot file and pdf.
+src/mem/dram_interface.cc:691: warn: DRAM device capacity (16384 Mbytes) does not match the address range assigned (2048 Mbytes)
+src/base/statistics.hh:279: warn: One of the stats is a legacy stat. Legacy stat is a stat that does not belong to any statistics::Group. Legacy stat is deprecated.
+src/base/stats/storage.hh:278: warn: Bucket size (4) does not divide range [1:32] into equal-sized buckets. Rounding up.
+src/base/stats/storage.hh:278: warn: Bucket size (4) does not divide range [1:8] into equal-sized buckets. Rounding up.
+src/base/socket.cc:249: info: system.remote_gdb: Listening for connections on port 7003
+gem5 Simulator System.  https://www.gem5.org
+gem5 is copyrighted software; use the --copyright option for details.
+
+gem5 version 26.0.0.0
+gem5 compiled Dec 14 2026 05:10:46
+gem5 started Dec 14 2026 05:15:08
+gem5 executing on rockmelon, pid 372518
+command line: /home/timon/Documents/RPI/courses/ecse-4320/projects/final-project-spectre/gem5/build/X86/gem5.opt -d /home/timon/Documents/RPI/courses/ecse-4320/projects/final-project-spectre/data/raw/crc32__sl-Fence__rob-320__fd-1 /home/timon/Documents/RPI/courses/ecse-4320/projects/final-project-spectre/configs/spectre_se.py --binary /home/timon/Documents/RPI/courses/ecse-4320/projects/final-project-spectre/workloads/bin/crc32 --spec-load Fence --rob 320 --frontend-depth 1
+
+src/sim/syscall_emul.cc:86: warn: ignoring syscall set_robust_list(...)
+src/sim/syscall_emul.cc:86: warn: ignoring syscall rseq(...)
+src/sim/mem_state.cc:443: info: Increasing stack size by one page.
+src/sim/syscall_emul.hh:1123: warn: readlink() called on '/proc/self/exe' may yield unexpected results in various settings.
+      Returning '/home/timon/Documents/RPI/courses/ecse-4320/projects/final-project-spectre/workloads/bin/crc32'
+src/sim/syscall_emul.cc:86: warn: ignoring syscall mprotect(...)
+Exiting @ tick 2706641316 because exiting with last active thread context

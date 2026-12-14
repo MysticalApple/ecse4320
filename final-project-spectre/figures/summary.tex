@@ -1,17 +1,17 @@
 % Slowdown (%) vs. unmitigated baseline; needs \usepackage{booktabs}
-\begin{tabular}{lrrrr}
+\begin{tabular}{lrr}
 \toprule
-Benchmark & Fence (M1) & STT (M2) & Retpoline (P2) & Retpoline+RSB (P2) \\
+Benchmark & Fence (M1) & STT (M2) \\
 \midrule
-crc32 & 0.0 & 0.0 & -0.0 & 122.5 \\
-huffbench & 99.9 & 13.2 & 0.1 & 1.0 \\
-matmult-int & 0.0 & 0.0 & 0.1 & 0.2 \\
-nettle-aes & 27.1 & 26.5 & 0.0 & 0.1 \\
-nsichneu & 347.7 & 0.0 & 0.0 & 0.0 \\
-sglib-combined & 171.8 & 26.2 & 0.0 & 45.4 \\
-slre & 130.6 & -0.1 & 0.5 & 64.1 \\
-wikisort & 78.8 & 1.0 & 146.9 & 363.0 \\
+crc32 & 0.0 & 0.0 \\
+huffbench & 99.9 & 13.2 \\
+matmult-int & 0.0 & 0.0 \\
+nettle-aes & 27.1 & 26.5 \\
+nsichneu & 347.7 & 0.0 \\
+sglib-combined & 171.8 & 26.2 \\
+slre & 130.6 & -0.1 \\
+wikisort & 78.8 & 1.0 \\
 \midrule
-geomean & 83.3 & 7.8 & 12.0 & 49.5 \\
+geomean & 83.3 & 7.8 \\
 \bottomrule
 \end{tabular}
