@@ -1,0 +1,112 @@
+\documentclass[12pt]{article}
+
+% ----------- PACKAGES -----------
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{svg}
+% \usepackage{cite}
+\usepackage[margin=1in]{geometry}
+\usepackage{siunitx}
+\usepackage{pgfplots}
+\usepackage{pdfpages}
+\usepackage{subcaption}
+
+% ----------- FORMATTING -----------
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+\captionsetup{font=small}
+\renewcommand{\figurename}{Figure}
+\renewcommand{\tablename}{Table}
+
+
+% ----------- TITLE -----------
+\title{ECSE-4320 Project B \\
+\large Spectre-v1 Mitigations' Impact on Speculation Performance}
+\author{Timon Cappella-Pimor}
+\date{\today}
+
+% ==================================
+\begin{document}
+% \pagenumbering{gobble}
+\maketitle
+\newpage
+\section*{Background}
+\section*{Methodology}
+
+\newpage
+\section*{Results}
+
+\begin{figure}[H]
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\linewidth]{../figures/fig_security.pdf}%
+    }
+    \caption{Mitigation functionality.}
+    \label{fig:security}
+\end{figure}
+
+\begin{figure}[H]
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\linewidth]{../figures/fig_overhead.pdf}%
+    }
+    \caption{Slowdown per mitigation type on each benchmark.}
+    \label{fig:overhead}
+\end{figure}
+
+\begin{figure}[H]
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\linewidth]{../figures/fig_slowdown_vs_exposure.pdf}%
+    }
+    \caption{Mitigation Slowdown vs. Unmitigated Load Speculation.}
+    \label{fig:slowdown-vs-exposure}
+\end{figure}
+
+\begin{figure}[H]
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\linewidth]{../figures/fig_attribution.pdf}%
+    }
+    \caption{Slowdown attribution. Total cycles stalled (slowdown) on a given benchmark is the number of gated loads times the average number of cycles each gated load was held. }
+    \label{fig:attribution}
+\end{figure}
+
+
+\begin{figure}[H]
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\linewidth]{../figures/fig_l1d_sensitivity.pdf}%
+    }
+    \caption{Impact of L1d cache-contention on mitigation slowdown.}
+    \label{fig:l1d-sensitivity}
+\end{figure}
+
+\begin{figure}[H]
+    \makebox[\textwidth][c]{%
+        \includegraphics[width=\linewidth]{../figures/fig_rob_sensitivity.pdf}%
+    }
+    \caption{Impact of reorder buffer size on mitigation slowdown.}
+    \label{fig:rob-sensitivity}
+\end{figure}
+
+
+
+
+\newpage
+\section*{AI-use Transparency}
+
+Claude Opus 5.5 was used to write all of the gem5 patches, testing sweeps,
+and plotting code. All words in this report are entirely my own.
+
+
+% ---- References ----
+% \newpage
+% \bibliographystyle{IEEEtran}
+% \bibliography{references}
+
+\end{document}
